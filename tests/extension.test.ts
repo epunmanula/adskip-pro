@@ -32,9 +32,17 @@ describe('native controls', () => {
     button.className = name
     expect(available(root)).toBe(button)
   })
-  it.each(['disabled', 'hidden', 'aria-disabled="true"', 'style="opacity:0"', 'style="display:none"'])('ignores %s', attr => {
+  it.each(['disabled', 'hidden', 'aria-disabled="true"', 'style="opacity:0"', 'style="display:none"', 'style="pointer-events:none"'])('ignores %s', attr => {
     root.innerHTML = '<button class="ytp-skip-ad-button" ' + attr + '></button>'
     expect(available(root)).toBeUndefined()
+  })
+  it('allows skip button with pointer-events:auto inside pointer-events:none overlay', () => {
+    root.innerHTML = '<div style="pointer-events:none"><button class="ytp-skip-ad-button" style="pointer-events:auto"></button></div>'
+    expect(available(root)).toBe(root.querySelector('button'))
+  })
+  it('allows skip button with visibility:visible inside visibility:hidden container', () => {
+    root.innerHTML = '<div style="visibility:hidden"><button class="ytp-skip-ad-button" style="visibility:visible"></button></div>'
+    expect(available(root)).toBe(root.querySelector('button'))
   })
   it('clicks once across mutations and only records a confirmed transition', async () => {
     const click = vi.spyOn(root.querySelector('button')!, 'click')

@@ -1,21 +1,35 @@
 import type {Settings} from './store'
-const skipSelectors = ['button.ytp-skip-ad-button','button.ytp-ad-skip-button-modern','button.ytp-ad-skip-button','.ytp-ad-skip-button-container button.ytp-ad-skip-button-slot']
+const skipSelectors = ['button.ytp-skip-ad-button','button.ytp-ad-skip-button-modern','button.ytp-ad-skip-button','.ytp-ad-skip-button-container button','.ytp-skip-ad button','[id^="skip-button"] button','.ytp-skip-ad-button']
 const overlaySelectors = ['.ytp-ad-overlay-container button.ytp-ad-overlay-close-button','.ytp-ad-overlay-slot button.ytp-ad-overlay-close-button']
+const CLICK_COOLDOWN_MS = 500
+const AD_POLL_MS = 250
 export function available(root: HTMLElement, selectors = skipSelectors) {
-  return [...root.querySelectorAll<HTMLButtonElement>(selectors.join(','))].find(button=>{
+  return [...root.querySelectorAll<HTMLElement>(selectors.join(','))].find(button=>{
     if (button.matches(':disabled') || button.closest('[hidden],[inert],[aria-disabled="true"],[aria-hidden="true"]') || !Array.from(button.getClientRects()).some(rect=>rect.width>0 && rect.height>0)) return false
+    const btnCss = getComputedStyle(button)
+    if (btnCss.pointerEvents==='none' || btnCss.visibility!=='visible') return false
     for (let node: HTMLElement|null = button; node; node=node.parentElement) {
       const css = getComputedStyle(node)
-      if (css.display==='none' || css.visibility!=='visible' || css.opacity==='0' || css.pointerEvents==='none') return false
+      if (css.display==='none' || css.opacity==='0') return false
     }
     return true
   })
 }
-export const isAd = (root: HTMLElement) => root.classList.contains('ad-showing')
+function triggerClick(button: HTMLElement) {
+  const rect = button.getBoundingClientRect()
+  const coords = rect.width>0 && rect.height>0 ? {clientX:rect.left+rect.width/2,clientY:rect.top+rect.height/2} : {}
+  for (const type of ['pointerdown','mousedown','pointerup','mouseup']) {
+    const EventCtor = type.startsWith('pointer') && typeof PointerEvent!=='undefined' ? PointerEvent : MouseEvent
+    button.dispatchEvent(new EventCtor(type,{bubbles:true,cancelable:true,...coords}))
+  }
+  button.click()
+}
+export const isAd = (root: HTMLElement) => root.classList.contains('ad-showing') || root.classList.contains('ad-interrupting')
 export function watchPlayer(root: HTMLElement, settings: ()=>Settings, record: ()=>void) {
   let timer: ReturnType<typeof setTimeout>|undefined
+  let adPoll: ReturnType<typeof setTimeout>|undefined
   let pending: {button: HTMLElement, at:number, source:string}|undefined
-  let attempted = false
+  let lastClickAt = -Infinity
   let closed = new WeakSet<HTMLElement>()
   let media: HTMLVideoElement|null = null
   let ownsMute = false
@@ -28,6 +42,7 @@ export function watchPlayer(root: HTMLElement, settings: ()=>Settings, record: (
   }
   function scan() {
     timer=undefined
+    clearTimeout(adPoll); adPoll=undefined
     if (!root.isConnected) { release(); return }
     const prefs=settings()
     const ad=isAd(root)
@@ -37,9 +52,9 @@ export function watchPlayer(root: HTMLElement, settings: ()=>Settings, record: (
     if (pending && (!ad || (source && source!==pending.source))) {
       if (performance.now()-pending.at < 1600) record()
       pending=undefined
-      attempted=false
+      lastClickAt=-Infinity
     }
-    if (!ad) { attempted=false; closed=new WeakSet() }
+    if (!ad) { lastClickAt=-Infinity; closed=new WeakSet() }
     if (!prefs.enabled || !prefs.mute || !ad || video!==media) release()
     if (!prefs.enabled) return
     if (prefs.mute && ad && video && !media) {
@@ -50,14 +65,16 @@ export function watchPlayer(root: HTMLElement, settings: ()=>Settings, record: (
     }
     if (prefs.overlay) {
       const close=available(root,overlaySelectors)
-      if (close && !closed.has(close)) { closed.add(close); close.click() }
+      if (close && !closed.has(close)) { closed.add(close); triggerClick(close) }
     }
-    if (prefs.skip && ad && button && !attempted) {
-      attempted=true
-      pending={button,at:performance.now(),source}
+    const now=performance.now()
+    if (prefs.skip && ad && button && (button!==pending?.button || now-lastClickAt >= CLICK_COOLDOWN_MS)) {
+      lastClickAt=now
+      pending=pending?.button===button ? pending : {button,at:now,source}
       if (prefs.debug) console.debug('[AdSkip Pro] Clicked native skip control')
-      button.click()
+      triggerClick(button)
     }
+    if (ad && prefs.skip) adPoll=setTimeout(scan,AD_POLL_MS)
   }
   function schedule() { if (timer===undefined) timer=setTimeout(scan,16) }
   const observer=new MutationObserver(schedule)
@@ -65,7 +82,7 @@ export function watchPlayer(root: HTMLElement, settings: ()=>Settings, record: (
   const events=['loadedmetadata','transitionend','animationend']
   events.forEach(e=>root.addEventListener(e,schedule,true))
   scan()
-  return {schedule,stop(){observer.disconnect(); clearTimeout(timer); events.forEach(e=>root.removeEventListener(e,schedule,true)); release()}}
+  return {schedule,stop(){observer.disconnect(); clearTimeout(timer); clearTimeout(adPoll); events.forEach(e=>root.removeEventListener(e,schedule,true)); release()}}
 }
 export function attach(settings: ()=>Settings,record: ()=>void) {
   let root: HTMLElement|null=null
