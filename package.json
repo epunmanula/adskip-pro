@@ -1,0 +1,32 @@
+{
+  "name": "adskip-pro",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && esbuild src/content.ts --bundle --minify --outfile=dist/content.js && esbuild src/worker.ts --bundle --minify --outfile=dist/worker.js",
+    "test": "vitest run",
+    "package": "npm run build && node scripts/package.mjs",
+    "smoke": "node scripts/smoke.mjs"
+  },
+  "dependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "lucide-react": "^0.562.0"
+  },
+  "devDependencies": {
+    "vite": "^7.3.0",
+    "typescript": "^5.9.3",
+    "tailwindcss": "^4.1.18",
+    "@tailwindcss/vite": "^4.1.18",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@types/chrome": "^0.1.32",
+    "vitest": "^4.0.16",
+    "jsdom": "^27.3.0",
+    "esbuild": "^0.27.2",
+    "playwright": "^1.57.0",
+    "fflate": "^0.8.2"
+  }
+}
